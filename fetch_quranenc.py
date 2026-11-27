@@ -88,8 +88,64 @@ def site_cards(cat):
     return cat
 
 
+def saadi_parse(page, n, ar):
+    """يحوّل صفحة سورة من تفسير السعدي في الموقع إلى قائمة بعدد آياتها n.
+    العنصر نص تفسير الآية، أو رقم آية سابقة يشملها نفس التفسير (السعدي يفسر مجموعة آيات معًا أحيانًا). لا يُعدَّل النص."""
+    import re, html as H
+    def text(body):
+        m = re.findall(r'<div class="saadi-text(-ar)?"[^>]*>(.*?)</div>', body, re.S)
+        own = [x for c, x in m if (not c) or ar]      # في الترجمات: النص المترجم فقط (saadi-text)، وفي العربي لا يوجد غيره
+        if not ar: own = [x for c, x in m if not c]
+        t = '\n'.join(H.unescape(re.sub(r'<[^>]+>', '', x)) for x in own)
+        return re.sub(r'[ \t\xa0]+', ' ', t).strip()
+    out, last, intro = [None] * n, None, []
+    for m in re.finditer(r'<article\s*(?:id="[^"]*")?\s*class="([^"]*)">(.*?)</article>', page, re.S):
+        cls, body = m.group(1), m.group(2)
+        if 'saadi-passage' in cls: continue           # نص الآيات المفسَّرة نفسه
+        t = text(body)
+        if not t or t.replace(' ', '') == '***' or re.sub(r'[ً-ٰٟ]', '', t).startswith('بسم الله الرحمن الرحيم') and len(t) < 60: continue
+        lab = re.search(r'class="saadi-aya-label">\s*(.*?)\s*</span>', body, re.S)
+        if not lab:                                    # مقدمة السورة أو تتمة للفقرة السابقة
+            if last is None: intro.append(t)
+            else: out[last - 1] += '\n' + t
+            continue
+        nums = [int(x) for x in re.findall(r'\d+', lab.group(1))]
+        if not nums or not (1 <= nums[0] <= nums[-1] <= n): raise ValueError(f'bad label {lab.group(1)!r}')
+        a, b = nums[0], nums[-1]
+        if out[a - 1] is None: out[a - 1] = '\n'.join(intro + [t]) if intro and last is None else t
+        else: out[a - 1] += '\n' + t
+        for k in range(a + 1, b + 1):
+            if out[k - 1] is None: out[k - 1] = a
+        last = a
+    if last is None: raise ValueError('no tafsir blocks')
+    for k in range(1, n + 1):                          # آية بلا فقرة خاصة: يشملها تفسير أقرب آية قبلها (أو أول آية مفسَّرة بعدها)
+        if out[k - 1] is None:
+            p = next((j for j in range(k - 1, 0, -1) if isinstance(out[j - 1], str)), None) or next(j for j in range(k + 1, n + 1) if isinstance(out[j - 1], str))
+            out[k - 1] = p
+    return out
+
+
+def fetch_saadi(key):
+    """تفسير السعدي (العربي وترجماته) لا تقدمه واجهة QuranEnc البرمجية، فيُقرأ من صفحات الموقع نفسها."""
+    res, ptr = [], 0
+    for s in range(1, 115):
+        for i in range(5):
+            try:
+                req = urllib.request.Request(f'https://quranenc.com/ar/browse/{key}/{s}', headers={'User-Agent': 'Mozilla/5.0 (static-site sync)'})
+                page = urllib.request.urlopen(req, timeout=120).read().decode('utf-8'); break
+            except Exception as e:
+                if i == 4: raise
+                time.sleep(3 * (i + 1))
+        try: one = saadi_parse(page, AYAT[s - 1], key.startswith('arabic_'))
+        except Exception as e: raise ValueError(f'{key} sura {s}: {e}')
+        ptr += sum(isinstance(x, int) for x in one); res.append(one)
+    print(key, 'ayat sharing an earlier block:', ptr, flush=True)
+    return res
+
+
 def fetch(key):
     """يرجع 114 قائمة بعد التحقق من اكتمال عدد الآيات؛ وإلا يرفع خطأ فلا يُكتب شيء ناقص."""
+    if key.endswith('_saadi') and key != 'persian_saadi': return fetch_saadi(key)
     res = []
     for s in range(1, 115):
         rows = get(f'translation/sura/{key}/{s}')['result']
