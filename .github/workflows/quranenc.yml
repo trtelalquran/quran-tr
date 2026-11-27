@@ -1,0 +1,30 @@
+name: QuranEnc translations sync
+# يحدّث نسخة ترجمات معاني القرآن من QuranEnc.com شهريًا إن صدر إصدار جديد، وتُنشر مباشرة (قرار أيوب 2026-11-27: النصوص منقولة كما هي).
+on:
+  schedule:
+    - cron: '17 3 2 * *'
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'list or sync', default: 'sync' }
+permissions:
+  contents: write
+concurrency: { group: quranenc, cancel-in-progress: false }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Fetch
+        run: python fetch_quranenc.py "${{ github.event.inputs.mode || 'sync' }}"
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "تحديث ترجمات المعاني من QuranEnc ($(date +%Y-%m))" -m "$(cat last_sync.txt)"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"
