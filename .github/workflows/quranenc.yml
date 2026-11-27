@@ -6,9 +6,6 @@ on:
   workflow_dispatch:
     inputs:
       mode: { description: 'list or sync', default: 'sync' }
-  push:
-    branches: ['probe/**']
-    paths: ['fetch_quranenc.py']
 permissions:
   contents: write
 concurrency: { group: quranenc, cancel-in-progress: false }
