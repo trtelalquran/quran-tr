@@ -85,6 +85,9 @@ def site_cards(cat):
         cat.append({'key': k, 'language_iso_code': lang, 'direction': 'rtl' if lang in RTL else 'ltr', 'version': c['version'], 'last_update': c['date'],
                     'title': c['title'], 'description': c['issuer'], 'issuer': c['issuer'], 'title_ar': a.get('title'), 'description_ar': a.get('issuer'),
                     'issuer_ar': a.get('issuer'), 'from_site': True})
+    for t in cat:     # بطاقات السعدي المترجم عنوانها الإنجليزي مكتوب بالعربية في الموقع: يُكتب بصيغة «Persian Translation - As-Saadi's Tafsir» نفسها
+        if t['key'].endswith('_saadi') and t['key'] != 'arabic_saadi' and re.search('[\u0600-\u06ff]', t.get('title') or ''):
+            t['title'] = t['key'].split('_')[0].capitalize() + " Translation - As-Saadi's Tafsir"
     return cat
 
 
