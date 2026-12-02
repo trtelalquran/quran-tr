@@ -1,2 +1,2 @@
-changed: arabic_saadi, chinese_saadi, indonesian_saadi, russian_saadi, swahili_saadi, turkish_saadi, urdu_saadi
+changed: amharic_zain, fulani_rwwad, georgian_rwwad, yoruba_mikail
 failed: 
