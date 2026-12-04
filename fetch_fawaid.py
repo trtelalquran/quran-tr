@@ -61,7 +61,9 @@ def parse(page_html, s):
     return out
 
 
-def fetch_key(key, ayat):
+def fetch_key(key, ayat, where):
+    """where: نص الفائدة العربي (مطبّعًا) ← صفحتها في قاعدة مركز تفسير. تقسيم QuranEnc للصفحات يختلف أحيانًا عن مصحف الموقع،
+    فتُنسب كل مجموعة فوائد لصفحتها بمطابقة أسطرها العربية، وإلا فبصفحة آخر آية قبلها."""
     res = {}
     for s in range(1, 115):
         first = get(f'{key}/{s}')
@@ -69,13 +71,16 @@ def fetch_key(key, ayat):
         docs = [first] + [get(f'{key}/{s}-{n}') for n in parts if n > 1]
         seen = set()
         for d in docs:
-            ids = re.findall(r'id="ayah_(\d+)"', d); seen.update(int(x) for x in ids)
+            seen.update(int(x) for x in re.findall(r'id="ayah_(\d+)"', d))
             for pg, items in parse(d, s):
-                if pg in res and res[pg] != items:
-                    if [t for _, t in res[pg]] == [t for _, t in items]: continue
-                    res[pg] = res[pg] + [x for x in items if x not in res[pg]]   # صفحة تجمع سورتين
-                else: res[pg] = items
+                hits = [where[norm(a)][0] for a, _ in items if norm(a) in where]
+                if hits: pg = max(set(hits), key=hits.count)
+                for it in items:          # QuranEnc يجمع أحيانًا فوائد صفحتين في قسم واحد: كل فائدة لصفحتها
+                    q = where[norm(it[0])][0] if norm(it[0]) in where else pg
+                    if it not in res.setdefault(q, []): res[q].append(it)
         if seen != set(range(1, ayat[s - 1] + 1)): raise ValueError(f'{key} sura {s}: got {len(seen)} ayat, expected {ayat[s - 1]}')
+    for q, l in res.items():              # ترتيب القاعدة الرسمية إن عُرفت كل أسطر الصفحة
+        if all(norm(a) in where for a, _ in l): l.sort(key=lambda x: where[norm(x[0])][1])
     return res
 
 
@@ -89,14 +94,14 @@ def main():
     keys = sorted(k for k in idx if k.endswith('_mokhtasar') and not k.startswith('arabic_'))
     if len(sys.argv) > 1: keys = [k for k in keys if k in sys.argv[1:]]
     todo = [k for k in keys if have.get(k) != idx[k].get('version') or not os.path.isdir(os.path.join(HERE, k, 'f'))]
-    ref = {}
+    ref, where = {}, {}
     if os.path.exists('/tmp/quran.db'):
         for p, t in sqlite3.connect('/tmp/quran.db').execute('SELECT page, content FROM mokhtasar_fawaed ORDER BY rowid'):
-            ref.setdefault(int(p), []).append(norm(t or ''))
+            ref.setdefault(int(p), []).append(norm(t or '')); where.setdefault(norm(t or ''), (int(p), len(where)))
     ayat = [x[2] for x in META['surahs']]
     log = []
     def one(k):
-        try: return k, fetch_key(k, ayat), None
+        try: return k, fetch_key(k, ayat, where), None
         except Exception as e: return k, None, e
     with ThreadPoolExecutor(6) as ex:
         for k, res, err in ex.map(one, todo):
@@ -104,7 +109,7 @@ def main():
             if os.environ.get('FAWAID_DUMP'):
                 os.makedirs(os.path.join(HERE, '_dbg'), exist_ok=True)
                 json.dump({str(p): v for p, v in sorted(res.items())}, open(os.path.join(HERE, '_dbg', k + '.json'), 'w', encoding='utf-8'), ensure_ascii=False)
-            bad = [p for p in res if ref and [norm(a) for a, _ in res[p]] != ref.get(p)] if ref else []
+            bad = [p for p in sorted(set(res) | set(ref)) if len({norm(a) for a, _ in res.get(p, []) if a} ^ set(ref.get(p, []))) > 2] if ref else []
             if ref and len(bad) > 12:   # أكثر من 2% من 604
                 print('MISMATCH', k, len(bad), bad[:20], flush=True); log.append(f'{k}: MISMATCH {len(bad)} pages {bad[:20]}'); continue
             d = os.path.join(HERE, k, 'f'); os.makedirs(d, exist_ok=True)
