@@ -1,0 +1,18 @@
+name: probe fawaid (temporary)
+on:
+  push:
+    branches: [claude/project-thread-abrcke]
+    paths: ['.github/workflows/probe-fawaid.yml']
+permissions: { contents: write }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p _probe
+          for u in ar/browse/arabic_mokhtasar/2 ar/browse/french_mokhtasar/2 en/browse/turkish_mokhtasar/1 ar/browse/arabic_mokhtasar/114; do
+            f=_probe/$(echo $u | tr '/' '_').html; curl -sSL -A "Mozilla/5.0 (static-site sync)" "https://quranenc.com/$u" -o "$f"; ls -la "$f"; done
+      - run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _probe; git commit -m "probe" && git push origin HEAD:${{ github.ref_name }}
