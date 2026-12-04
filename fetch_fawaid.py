@@ -101,6 +101,9 @@ def main():
     with ThreadPoolExecutor(6) as ex:
         for k, res, err in ex.map(one, todo):
             if err: print('FAILED', k, err, flush=True); log.append(f'{k}: FAILED {err}'); continue
+            if os.environ.get('FAWAID_DUMP'):
+                os.makedirs(os.path.join(HERE, '_dbg'), exist_ok=True)
+                json.dump({str(p): v for p, v in sorted(res.items())}, open(os.path.join(HERE, '_dbg', k + '.json'), 'w', encoding='utf-8'), ensure_ascii=False)
             bad = [p for p in res if ref and [norm(a) for a, _ in res[p]] != ref.get(p)] if ref else []
             if ref and len(bad) > 12:   # أكثر من 2% من 604
                 print('MISMATCH', k, len(bad), bad[:20], flush=True); log.append(f'{k}: MISMATCH {len(bad)} pages {bad[:20]}'); continue
