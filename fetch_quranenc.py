@@ -9,6 +9,7 @@
 شروط QuranEnc: لا تعديل، ذكر المصدر ورقم الإصدار، والتحديث لآخر إصدار. لذلك لا يُحرَّر أي ملف هنا يدويًا.
 """
 import json, os, sys, time, urllib.request
+from fetch_qurancom import EXTRA      # ترجمات Quran.com (لا تُجلب من QuranEnc)
 
 API = 'https://quranenc.com/api/v1/'
 HERE = os.path.dirname(os.path.abspath(__file__))      # المستودع نفسه: يُنشر على https://trtel.vip/quran-tr/
@@ -191,6 +192,9 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
     todo = []
     for key in sorted({k for v in sel.values() for x in v.values() for k in (x if isinstance(x, list) else [x]) if k}):
+        if key in EXTRA:      # من مصدر آخر (fetch_qurancom.py): يبقى مدخله كما هو
+            if key in old: new[key] = old[key]
+            continue
         t = by_key.get(key)
         if not t:
             print('MISSING in catalog:', key); failed.append(key)
