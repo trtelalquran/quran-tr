@@ -54,7 +54,7 @@
 "tr": "lithuanian_rwwad"
 },
 "uz": {
-"tr": "uzbek_rwwad",
+"tr": "uzbek_sodik_latin",
 "tf": "uzbek_mokhtasar"
 },
 "tg": {
@@ -289,6 +289,7 @@
 "albanian_nahi",
 "bosnian_mihanovich",
 "uzbek_mansour",
+"uzbek_rwwad",
 "indonesian_affairs",
 "indonesian_complex",
 "chinese_makin",

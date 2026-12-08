@@ -19,6 +19,8 @@ jobs:
         with: { python-version: '3.12' }
       - name: Fetch
         run: python fetch_quranenc.py "${{ github.event.inputs.mode || 'sync' }}"
+      - name: Quran.com (الأوزبكية اللاتينية وأمثالها مما لا تقدمه QuranEnc)
+        run: python fetch_qurancom.py || true
       - name: Fawaid (من فوائد الآيات في المختصر المترجم)
         run: |
           curl -sSL -o /tmp/quran.db "https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data/resolve/main/quran.db" || rm -f /tmp/quran.db
@@ -29,6 +31,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
-          git commit -m "تحديث ترجمات المعاني من QuranEnc ($(date +%Y-%m))" -m "$(cat last_sync.txt)" -m "$(cat last_fawaid.txt 2>/dev/null)"
+          git commit -m "تحديث ترجمات المعاني من QuranEnc ($(date +%Y-%m))" -m "$(cat last_sync.txt)" -m "$(cat last_fawaid.txt 2>/dev/null)" -m "$(cat last_qurancom.txt 2>/dev/null)"
           git pull --rebase origin "${{ github.ref_name }}"
           git push origin "HEAD:${{ github.ref_name }}"
