@@ -5,7 +5,7 @@
 التشغيل: python fetch_qurancom.py   (يُشغَّل شهريًا بعد fetch_quranenc.py في quranenc.yml)
 - النص كما هو من Quran.com، إلا علامة ` التي يستعملها المصدر بدل الحرف ‘ (oʻ/gʻ) فتُكتب ‘.
 - الحواشي: <sup foot_note="id">n</sup> تصير [n] كما في QuranEnc، ونص الحاشية «[n] …» من /foot_notes/<id> (تُحفظ في <key>/_fn.json فلا تُجلب ثانية).
-- الإصدار بصمة المحتوى (qc-xxxxxxxx)؛ لا يُكتب شيء إلا إن اكتملت كل السور، وإن فشل الجلب يبقى المحفوظ.
+- الإصدار تاريخ آخر تغيّر في النص (YYYY.MM.DD)، والتغيّر يُعرف ببصمة المحتوى (hash)؛ لا يُكتب شيء إلا إن اكتملت كل السور، وإن فشل الجلب يبقى المحفوظ.
 """
 import hashlib, json, os, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -80,13 +80,14 @@ def main():
             data, fncache = fetch(key, cfg)
         except Exception as e:
             print('FAILED', key, e); log.append(f'{key}: failed ({e})'); continue
-        ver = 'qc-' + hashlib.sha1(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:8]
-        if idx.get(key, {}).get('version') == ver:
+        h = hashlib.sha1(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
+        if idx.get(key, {}).get('hash') == h:
             print('unchanged', key); continue
+        ver = time.strftime('%Y.%m.%d')
         for s, lst in enumerate(data, 1): dump(os.path.join(HERE, key, f'{s}.json'), lst)
         dump(os.path.join(HERE, key, '_fn.json'), fncache)
-        idx[key] = {k: v for k, v in cfg.items() if k != 'id'} | {'version': ver, 'last_update': int(time.time())}
-        print('updated', key, ver); log.append(f'{key}: {ver}')
+        idx[key] = {k: v for k, v in cfg.items() if k != 'id'} | {'version': ver, 'hash': h, 'last_update': int(time.time())}
+        print('updated', key, ver, h); log.append(f'{key}: {ver} ({h})')
     dump(idx_path, idx)
     open(os.path.join(HERE, 'last_qurancom.txt'), 'w').write('\n'.join(log) + '\n')
 
