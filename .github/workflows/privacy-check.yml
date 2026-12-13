@@ -1,0 +1,21 @@
+# فحص الخصوصية والأسرار: يرفض أي إضافة فيها اسم المالك في الكود أو بياناته الشخصية أو سر مكتوب صراحة.
+name: Privacy check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: فحص ما أُضيف
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; else base="${{ github.event.before }}"; fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || base="HEAD~1"
+          python3 .claude/hooks/scan_diff.py "$base"
