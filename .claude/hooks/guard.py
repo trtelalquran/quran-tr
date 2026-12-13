@@ -3,7 +3,7 @@
 """حارس ترتيل: خطاف PreToolUse لـ Claude Code يمنع كسر قواعد المشروع قبل وقوعه.
 
 يقرأ إعدادات المستودع من .claude/guard.json ويرفض (بالخروج 2) ما يلي:
-  protect_paths   نقل أو حذف أو إعادة تسمية ملف متتبَّع في git (rm, mv, git rm, git mv, unlink, rmdir).
+  protect_paths   نقل أو حذف أو إعادة تسمية ملف متتبَّع في git (rm, mv, git rm, git mv, unlink, rmdir، ومقابلاتها في PowerShell).
   block_push_main الدفع إلى main أو master (التغيير بفرع وطلب دمج فقط).
   secrets         كتابة مفتاح أو كلمة سر أو رمز وصول في ملف، أو إضافتها في commit.
   personal        كتابة بيانات المالك الشخصية (الاسم في الكود والتعليقات، اسم المستخدم، اسم الجهاز، المسارات الخاصة).
@@ -107,8 +107,73 @@ def segments(cmd):
             yield part.split()
 
 
-def check_bash(cfg, root, cmd):
-    for argv in segments(cmd):
+# أوامر PowerShell: النقل والحذف بأسمائها واختصاراتها
+PS_RM = {"remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"}
+PS_MV = {"move-item", "mi", "mv", "move", "rename-item", "rni", "ren"}
+PS_SEP = {"&&", "||", ";", "|", "&", "\n", "{", "}", "(", ")"}
+PS_TOKEN = re.compile(
+    r"""@'\n.*?\n'@|@"\n.*?\n"@|'(?:[^']|'')*'|"(?:[^"`]|`.|"")*"|\#[^\n]*|&&|\|\||[;|&\n{}()]|[^\s;|&{}()'"]+""",
+    re.S)
+
+
+def ps_segments(cmd):
+    """يقسم أمر PowerShell إلى أوامر، ويحوّل أوامر النقل والحذف إلى rm وmv ليفحصها check_command."""
+    cmd = cmd.replace("\r\n", "\n").replace("`\n", " ")
+    segs, cur = [], []
+    for t in PS_TOKEN.findall(cmd):
+        if t in PS_SEP:
+            segs.append(cur)
+            cur = []
+        elif not t.startswith("#"):
+            cur.append(t)
+    segs.append(cur)
+    for seg in segs:
+        argv, skip = [], False
+        for t in seg:
+            if skip:
+                skip = False
+            elif re.match(r"^[\d*]?>", t):  # إعادة توجيه: 2>$null أو > out.txt
+                skip = t.endswith(">")
+            else:
+                argv.append(t[1:-1] if t[0] in "'\"" else t)
+        if len(argv) > 2 and argv[0].startswith("$") and argv[1] in ("=", "+="):  # $x = git push
+            argv = argv[2:]
+        if not argv:
+            continue
+        argv = [a.replace("\\", "/") for a in argv]
+        prog = re.sub(r"\.exe$", "", argv[0].split("/")[-1].lower())
+        if prog in PS_RM or prog in PS_MV:
+            paths, dest, i = [], None, 1
+            while i < len(argv):
+                a = argv[i].lower()
+                if a.startswith("-") and prog in PS_MV and re.match(r"^-(d|n)", a) and i + 1 < len(argv):
+                    dest, i = argv[i + 1], i + 1  # -Destination أو -NewName
+                elif not a.startswith("-"):
+                    paths += [x.strip("'\"") for x in argv[i].split(",") if x]
+                i += 1
+            if prog in PS_MV:
+                paths.append(dest) if dest else None
+                yield ["mv"] + paths
+            else:
+                yield ["rm"] + paths
+        else:
+            yield [prog] + argv[1:]
+
+
+def strip_git_opts(argv, root):
+    """يزيل خيارات git العامة (-C و-c) ليظهر الأمر الفرعي. يعيد None إن كان -C يشير إلى مستودع آخر."""
+    rest = argv[1:]
+    while rest and rest[0] in ("-C", "-c"):
+        if rest[0] == "-C" and len(rest) > 1:
+            top = git(os.path.join(root, rest[1]), "rev-parse", "--show-toplevel").stdout.strip()
+            if top and os.path.realpath(top) != os.path.realpath(root):
+                return None
+        rest = rest[2:]
+    return argv[:1] + rest
+
+
+def check_command(cfg, root, segs):
+    for argv in segs:
         while argv and re.match(r"^\w+=", argv[0]):  # VAR=x cmd
             argv = argv[1:]
         if not argv:
@@ -117,6 +182,10 @@ def check_bash(cfg, root, cmd):
         if prog == "sudo":
             argv = argv[1:]
             prog = os.path.basename(argv[0]) if argv else ""
+        if prog == "git":
+            argv = strip_git_opts(argv, root)
+            if argv is None:
+                continue
         sub = argv[1] if prog == "git" and len(argv) > 1 else ""
         args = [a for a in argv[(2 if sub else 1):] if not a.startswith("-")]
 
@@ -156,7 +225,9 @@ def main():
     cfg = load_cfg(root)
     tool, ti = data.get("tool_name", ""), data.get("tool_input", {}) or {}
     if tool == "Bash":
-        check_bash(cfg, root, ti.get("command", ""))
+        check_command(cfg, root, segments(ti.get("command", "")))
+    elif tool == "PowerShell":
+        check_command(cfg, root, ps_segments(ti.get("command", "")))
     elif tool == "Write":
         check_text(cfg, ti.get("content", ""), ti.get("file_path", ""))
     elif tool == "Edit":
