@@ -3,6 +3,7 @@
 
 التشغيل (من GitHub Actions لأن الموقع محجوب عن بعض الشبكات):
   python mushaf/fetch_quranenc.py list   → mushaf/tr/catalog.json (كل الترجمات المتاحة وإصداراتها)
+  python fetch_quranenc.py fill          → إكمال السور الناقصة (FILL) بلا جلب
   python mushaf/fetch_quranenc.py sync   → يجلب ما في mushaf/tr/select.json إن تغيّر إصداره، ويكتب mushaf/tr/index.json
 
 الملفات: mushaf/tr/<key>/<1..114>.json = قائمة بعدد الآيات؛ كل عنصر نص الترجمة، أو [النص، الحواشي] إن وُجدت حواشٍ.
@@ -167,8 +168,44 @@ def fetch(key):
     return res
 
 
+# ترجمة معتمدة لم تكتمل في المصدر: السور الناقصة فيها تُؤخذ كاملة من ترجمة أخرى للغة نفسها باسم مترجمها (قرار المالك 2027-01-01).
+# السورة التي فيها آية فارغة تُؤخذ كلها من البديلة فلا يختلط مترجمان في سورة، وحين تكتمل في المصدر تحل محل البديلة وحدها.
+FILL = {'korean_rwwad': 'korean_hamid'}
+FILL_NAME = {'korean_hamid': ('Hamid Choi', 'حامد تشوي')}
+
+
+def fill(idx, fetched):
+    """fetched: ما جُلب الآن بنصه الأصلي. يكتب السور الناقصة ويسجلها في الفهرس: fill = {from, surahs, title, title_ar} (العنوان الأصلي)،
+    ويذكر المترجم الثاني في title نفسه، فيظهر الاسمان في كل موقع وتطبيق لا يقرأ fill."""
+    read = lambda k, s: json.load(open(os.path.join(HERE, k, f'{s}.json'), encoding='utf-8'))
+    empty = lambda l: any(not (x[0] if isinstance(x, list) else x).strip() for x in l if not isinstance(x, int))
+    for key, other in FILL.items():
+        if key not in idx or other not in idx: continue
+        m = idx[key]; old = m.pop('fill', None)
+        if old: m['title'], m['title_ar'] = old['title'], old['title_ar']
+        was = set(old['surahs']) if old and key not in fetched else set()      # لم يُجلب الأصل: ما أُكمل سابقًا يُحدَّث من البديلة
+        todo = [s for s in range(1, 115) if s in was or empty(read(key, s))]
+        done = []
+        for s in todo:
+            lst = read(other, s)
+            if len(lst) != AYAT[s - 1] or empty(lst): print('fill skipped', key, s); continue
+            dump(os.path.join(HERE, key, f'{s}.json'), lst); done.append(s)
+        print('fill', key, 'from', other, done)
+        if not done: continue
+        m['fill'] = {'from': other, 'surahs': done, 'title': m['title'], 'title_ar': m.get('title_ar')}
+        runs = []
+        for s in done:
+            if runs and runs[-1][1] == s - 1: runs[-1][1] = s
+            else: runs.append([s, s])
+        rng = ', '.join(f'{a}-{b}' if a != b else str(a) for a, b in runs); en, ar = FILL_NAME[other]
+        m['title'] += f' ({rng}: {en})'
+        if m.get('title_ar'): m['title_ar'] += f' (السور {rng}: {ar})'
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else 'sync'
+    if mode == 'fill':      # الإكمال وحده بلا جلب
+        p = os.path.join(HERE, 'index.json'); idx = json.load(open(p, encoding='utf-8')); fill(idx, set()); dump(p, idx); return
     cat = catalog()
     try: cat = site_cards(cat)
     except Exception as e: print('site cards failed', e)
@@ -220,6 +257,7 @@ def main():
             for s, lst in enumerate(data, 1): dump(os.path.join(HERE, key, f'{s}.json'), lst)
             new[key] = {k: t.get(k) for k in ('language_iso_code', 'direction', 'version', 'last_update', 'title', 'title_ar', 'issuer', 'issuer_ar') if t.get(k) is not None}
             changed.append(key); print('updated', key, t['version'], flush=True)
+    fill(new, set(changed))
     dump(idx_path, new, indent=None)
     print('changed:', len(changed), 'failed:', len(failed))
     open(os.path.join(HERE, 'last_sync.txt'), 'w').write('changed: ' + ', '.join(changed) + '\nfailed: ' + ', '.join(failed) + '\n')
