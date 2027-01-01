@@ -63,13 +63,16 @@ def site_cards(cat):
         req = urllib.request.Request('https://quranenc.com/' + loc, headers={'User-Agent': 'Mozilla/5.0'})
         return urllib.request.urlopen(req, timeout=90).read().decode('utf-8', 'replace')
     def cards(h):
+        # منذ 2026-12 تأتي البطاقات في كتلة JSON داخل الصفحة (qe-data) بدل HTML
+        m = re.search(r'<script[^>]*id="qe-data"[^>]*>(.*?)</script>', h, re.S)
+        if not m: raise ValueError('qe-data not found: تغيّر تصميم الصفحة الرئيسية في QuranEnc')
         out = {}
-        for c in h.split('tab_card_header')[1:]:
-            k = re.search(r'/browse/([a-z0-9_]+)"', c); v = re.search(r'(\d\d)/(\d\d)/(\d{4})\s*-\s*V([\d.]+)', c)
-            t = re.search(r'<h2[^>]*>\s*(.*?)\s*</h2>', c, re.S); iss = re.search(r'<small>\s*(.*?)\s*</small>', c, re.S)
-            if k and v and t and k.group(1) not in out:
-                out[k.group(1)] = {'version': v.group(4), 'date': f'{v.group(3)}-{v.group(2)}-{v.group(1)}', 'title': H.unescape(t.group(1)).strip(),
-                                   'issuer': H.unescape(iss.group(1)).strip() if iss else ''}
+        for g in json.loads(m.group(1))['homeIndex']['translations']:
+            for c in g['items']:
+                d = re.fullmatch(r'(\d\d)/(\d\d)/(\d{4})', c.get('date') or ''); v = (c.get('version') or '').lstrip('Vv')
+                if d and v and c.get('title'):
+                    out.setdefault(c['key'], {'version': v, 'date': f'{d.group(3)}-{d.group(2)}-{d.group(1)}', 'title': H.unescape(c['title']).strip(),
+                                              'issuer': H.unescape(c.get('desc') or '').strip()})
         return out
     en, ar = cards(page('en')), {}
     try: ar = cards(page('ar'))
