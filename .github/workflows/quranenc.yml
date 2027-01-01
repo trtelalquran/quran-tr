@@ -8,6 +8,7 @@ on:
       mode: { description: 'list or sync', default: 'sync' }
 permissions:
   contents: write
+  issues: write
 concurrency: { group: quranenc, cancel-in-progress: false }
 jobs:
   sync:
@@ -29,6 +30,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git show HEAD:index.json > /tmp/old-index.json
           git add -A
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -m "تحديث ترجمات المعاني من QuranEnc ($(date +%Y-%m))" -m "$(cat last_sync.txt)" -m "$(cat last_fawaid.txt 2>/dev/null)" -m "$(cat last_qurancom.txt 2>/dev/null)"
@@ -39,3 +41,19 @@ jobs:
         run: |
           cat last_sync.txt
           ! grep -q '^failed: .' last_sync.txt
+      - name: بلاغ حين تكتمل سور كانت مأخوذة من مترجم آخر (fill)
+        if: always() && github.event.inputs.mode != 'list'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          [ -f /tmp/old-index.json ] || exit 0
+          python - > /tmp/fill.md <<'PY'
+          import json
+          old, new = (json.load(open(p, encoding='utf-8')) for p in ('/tmp/old-index.json', 'index.json'))
+          for k, m in old.items():
+              was = (m.get('fill') or {}).get('surahs', []); now = (new.get(k, {}).get('fill') or {}).get('surahs', [])
+              done = [s for s in was if s not in now]
+              if done: print(f'- {k}: اكتملت السور {done} وحلت محل البديلة. الباقي: {now or "لا شيء"}.')
+          PY
+          [ -s /tmp/fill.md ] || exit 0
+          { echo; echo 'الموقع يتحدث وحده (meanings.yml). يبقى: إكمال الكورية في يوتيوب، وتجديد بيانات التطبيقات مع دفعتها.'; } >> /tmp/fill.md
+          gh issue create -R "$GITHUB_REPOSITORY" -t 'ترجمة المعاني: اكتملت سور في المصدر' -F /tmp/fill.md -a ama470 || gh issue create -R "$GITHUB_REPOSITORY" -t 'ترجمة المعاني: اكتملت سور في المصدر' -F /tmp/fill.md
