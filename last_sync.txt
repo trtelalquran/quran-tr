@@ -1,2 +1,2 @@
-changed: amharic_zain, fulani_rwwad, georgian_rwwad, yoruba_mikail
+changed: afar_hamza, arabic_seraj, bosnian_mihanovich, catalan_garcia, english_rwwad, french_hameedullah, french_rashid, german_bubenheim, gujarati_omari, hausa_gummi, ikirundi_gehiti, lithuanian_rwwad, malagasy_rwwad, malay_basumayyah, nepali_central, oromo_ababor, romanian_project, somali_yacob, spanish_garcia, spanish_garcia_eu, swahili_rwwad, turkish_shahin, uyghur_saleh, uzbek_mansour, uzbek_rwwad, vietnamese_hassan, yaw_silika
 failed: 
